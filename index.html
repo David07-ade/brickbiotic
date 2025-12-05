@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Brickbiotic — Symbiotic Breakout</title>
+    <style>
+      :root {
+        --neon: #bfff00;
+        --bg: #020400;
+        --panel: rgba(0, 0, 0, 0.45);
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        font-family: Inter, system-ui, "Segoe UI", Roboto, monospace;
+        background: radial-gradient(
+            circle at 20% 10%,
+            rgba(191, 255, 0, 0.03),
+            transparent 6%
+          ),
+          linear-gradient(180deg, #001100, #000);
+        color: var(--neon);
+        -webkit-font-smoothing: antialiased;
+      }
+      .app {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+      .container {
+        width: 100%;
+        max-width: 1100px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        align-items: center;
+      }
+      header {
+        width: 100%;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.1rem;
+        text-shadow: 0 0 12px rgba(191, 255, 0, 0.08);
+      }
+      .hud {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .pill {
+        background: var(--panel);
+        border: 1px solid rgba(191, 255, 0, 0.06);
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-weight: 700;
+      }
+      .gameWrap {
+        width: 100%;
+        flex: 1 1 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        box-sizing: border-box;
+      }
+      canvas {
+        width: 100%;
+        height: calc(100vh - 180px);
+        max-height: 76vh;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #071a07, #001200);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6),
+          inset 0 0 40px rgba(191, 255, 0, 0.02);
+        display: block;
+        touch-action: none;
+      }
+      .overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.5);
+        visibility: hidden;
+        opacity: 0;
+        transition: opacity 0.18s ease, visibility 0.18s;
+        z-index: 30;
+        pointer-events: none;
+      }
+      .overlay.show {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .panel {
+        background: #001003;
+        border: 1px solid rgba(191, 255, 0, 0.08);
+        color: var(--neon);
+        padding: 18px;
+        border-radius: 10px;
+        text-align: center;
+        box-shadow: 0 0 30px rgba(191, 255, 0, 0.03);
+      }
+      .btn {
+        background: var(--neon);
+        color: #000;
+        border: none;
+        padding: 10px 14px;
+        font-weight: 800;
+        border-radius: 8px;
+        cursor: pointer;
+        margin-top: 12px;
+      }
+      .small {
+        color: #9ff08a;
+        font-size: 13px;
+      }
+      @media (max-width: 520px) {
+        canvas {
+          height: 64vh;
+        }
+        h1 {
+          font-size: 1rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="container">
+        <header>
+          <h1>🧱 Brickbiotic</h1>
+          <div class="hud">
+            <div class="pill">Score: <span id="score">0</span></div>
+            <div class="pill">Lives: <span id="lives">3</span></div>
+            <div class="pill small">Level: <span id="level">1</span></div>
+          </div>
+        </header>
+
+        <div class="gameWrap" role="main">
+          <canvas id="gameCanvas" aria-label="Brickbiotic game"></canvas>
+
+          <div id="overlay" class="overlay" aria-hidden="true">
+            <div class="panel">
+              <div id="overlayTitle" style="font-weight: 800; font-size: 18px">
+                Paused
+              </div>
+              <div id="overlayMsg" class="small" style="margin-top: 8px">
+                Press Play to continue
+              </div>
+              <div style="margin-top: 12px">
+                <button id="playBtn" class="btn">Play</button>
+                <button id="restartBtn" class="btn" style="margin-left: 8px">
+                  Restart
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="small">
+          Drag the paddle (or tap left/right) to bounce the ball. Clear all
+          bricks to reach the next level.
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /* ---------- ASSET (replace as needed) ---------- */
+      /* Developer note: using the uploaded image path as requested */
+      const BRICK_IMG_SRC =
+        "/mnt/data/7e8a0c0d-d203-499e-b916-e0008ff23d2f.png";
+
+      /* ---------- Canvas setup ---------- */
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      let DPR = Math.max(1, window.devicePixelRatio || 1);
+      function fitCanvas() {
+        const containerW = Math.min(window.innerWidth - 24, 1100);
+        // target CSS height is controlled by CSS; use clientWidth/Height
+        const cssW = containerW;
+        const cssH =
+          canvas.clientHeight || Math.round(window.innerHeight * 0.72);
+        canvas.style.width = cssW + "px";
+        canvas.style.height = cssH + "px";
+        DPR = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.round(cssW * DPR);
+        canvas.height = Math.round(cssH * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+      window.addEventListener("resize", fitCanvas);
+      fitCanvas();
+
+      /* ---------- Game constants (tweak as desired) ---------- */
+      const PADDLE_HEIGHT = 14;
+      const PADDLE_WIDTH_RATIO = 0.18; // fraction of canvas width
+      const BALL_RADIUS = 8;
+      const INITIAL_BALL_SPEED = 300; // px/sec
+      const BRICK_ROWS = 5;
+      const BRICK_COLS = 8;
+      const BRICK_GAP = 8;
+      const BRICK_TOP = 50;
+      const BRICK_HEIGHT = 28;
+      const BRICK_COLOR = "#bfff00";
+      const MAX_LEVEL = 8;
+
+      /* ---------- Game state ---------- */
+      let score = 0;
+      let lives = 3;
+      let level = 1;
+
+      document.getElementById("score").innerText = score;
+      document.getElementById("lives").innerText = lives;
+      document.getElementById("level").innerText = level;
+
+      /* ---------- Assets ---------- */
+      const brickImg = new Image();
+      brickImg.src = BRICK_IMG_SRC;
+
+      /* ---------- Entities ---------- */
+      let paddle = { x: 0, y: 0, w: 120, h: PADDLE_HEIGHT, vx: 0 };
+      let ball = {
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        r: BALL_RADIUS,
+        speed: INITIAL_BALL_SPEED,
+        stuck: true,
+      };
+      let bricks = []; // array of {x,y,w,h,alive}
+      let lastTime = 0;
+      let running = true;
+      let overlay = document.getElementById("overlay");
+      let overlayTitle = document.getElementById("overlayTitle");
+      let overlayMsg = document.getElementById("overlayMsg");
+      let playBtn = document.getElementById("playBtn");
+      let restartBtn = document.getElementById("restartBtn");
+
+      /* ---------- Helpers ---------- */
+      function rand(min, max) {
+        return Math.random() * (max - min) + min;
+      }
+
+      /* ---------- Level / bricks setup ---------- */
+      function makeBricks(rows, cols) {
+        bricks = [];
+        // compute brick width to fit
+        const usableW = canvas.clientWidth - BRICK_GAP * (cols + 1);
+        const brickW = Math.floor(usableW / cols);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const x = BRICK_GAP + c * (brickW + BRICK_GAP);
+            const y = BRICK_TOP + r * (BRICK_HEIGHT + BRICK_GAP);
+            bricks.push({
+              x,
+              y,
+              w: brickW,
+              h: BRICK_HEIGHT,
+              alive: true,
+              hits: 1,
+            });
+          }
+        }
+      }
+
+      /* ---------- Reset / Start Level ---------- */
+      function startLevel(lvl) {
+        level = lvl;
+        // scale cols/rows slightly by level for variety
+        const rows = Math.min(BRICK_ROWS + Math.floor((lvl - 1) / 2), 8);
+        const cols = Math.min(BRICK_COLS + Math.floor((lvl - 1) / 3), 12);
+        makeBricks(rows, cols);
+        // paddle sizing
+        paddle.w = Math.max(
+          64,
+          Math.floor(canvas.clientWidth * PADDLE_WIDTH_RATIO)
+        );
+        paddle.h = PADDLE_HEIGHT;
+        paddle.x = (canvas.clientWidth - paddle.w) / 2;
+        paddle.y = canvas.clientHeight - 40;
+        // ball reset
+        ball.r = Math.max(
+          6,
+          Math.round(Math.min(canvas.clientWidth, canvas.clientHeight) * 0.01)
+        );
+        ball.x = paddle.x + paddle.w / 2;
+        ball.y = paddle.y - ball.r - 4;
+        ball.speed = INITIAL_BALL_SPEED + (lvl - 1) * 40;
+        ball.vx = rand(-0.6, 0.6) * ball.speed;
+        ball.vy = -Math.abs(
+          Math.sqrt(ball.speed * ball.speed - ball.vx * ball.vx)
+        );
+        ball.stuck = true;
+        // update HUD
+        document.getElementById("level").innerText = level;
+        fitCanvas(); // ensure sizing correct
+      }
+
+      /* ---------- Collision helpers ---------- */
+      function rectsIntersect(ax, ay, aw, ah, bx, by, bw, bh) {
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+      }
+
+      /* ---------- Game loop ---------- */
+      function update(t) {
+        if (!lastTime) lastTime = t;
+        const dt = Math.min(0.04, (t - lastTime) / 1000);
+        lastTime = t;
+        if (!running) {
+          requestAnimationFrame(update);
+          return;
+        }
+
+        // move ball
+        if (!ball.stuck) {
+          ball.x += ball.vx * dt;
+          ball.y += ball.vy * dt;
+        } else {
+          // keep ball on paddle while stuck
+          ball.x = paddle.x + paddle.w / 2;
+          ball.y = paddle.y - ball.r - 2;
+        }
+
+        // wall collisions
+        if (ball.x - ball.r <= 2) {
+          ball.x = ball.r + 2;
+          ball.vx = Math.abs(ball.vx);
+        } else if (ball.x + ball.r >= canvas.clientWidth - 2) {
+          ball.x = canvas.clientWidth - ball.r - 2;
+          ball.vx = -Math.abs(ball.vx);
+        }
+        if (ball.y - ball.r <= 2) {
+          ball.y = ball.r + 2;
+          ball.vy = Math.abs(ball.vy);
+        }
+
+        // paddle collision
+        if (
+          rectsIntersect(
+            ball.x - ball.r,
+            ball.y - ball.r,
+            ball.r * 2,
+            ball.r * 2,
+            paddle.x,
+            paddle.y,
+            paddle.w,
+            paddle.h
+          )
+        ) {
+          // compute hit point relative to paddle center to adjust angle
+          const rel = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2); // -1 .. 1
+          const angle = rel * (Math.PI / 3); // max 60 degrees
+          const speed = Math.hypot(ball.vx, ball.vy);
+          ball.vx = Math.sin(angle) * speed;
+          ball.vy = -Math.cos(angle) * speed;
+          // small nudge to keep ball above paddle
+          ball.y = paddle.y - ball.r - 1;
+          ball.stuck = false;
+        }
+
+        // bricks collision
+        for (let i = 0; i < bricks.length; i++) {
+          const b = bricks[i];
+          if (!b.alive) continue;
+          // approximate brick rect
+          if (
+            rectsIntersect(
+              ball.x - ball.r,
+              ball.y - ball.r,
+              ball.r * 2,
+              ball.r * 2,
+              b.x,
+              b.y,
+              b.w,
+              b.h
+            )
+          ) {
+            // simple response: determine collision side by comparing overlap
+            const overlapX =
+              Math.min(ball.x + ball.r, b.x + b.w) -
+              Math.max(ball.x - ball.r, b.x);
+            const overlapY =
+              Math.min(ball.y + ball.r, b.y + b.h) -
+              Math.max(ball.y - ball.r, b.y);
+            if (overlapX < overlapY) {
+              // hit on left/right -> reflect vx
+              ball.vx *= -1;
+            } else {
+              // hit top/bottom -> reflect vy
+              ball.vy *= -1;
+            }
+            // damage brick
+            b.alive = false;
+            score += 10;
+            document.getElementById("score").innerText = score;
+            // small particle pop
+            spawnBrickPop(b.x + b.w / 2, b.y + b.h / 2, b.w);
+            break;
+          }
+        }
+
+        // remove offscreen ball (lost life)
+        if (ball.y - ball.r > canvas.clientHeight + 40) {
+          lives--;
+          document.getElementById("lives").innerText = lives;
+          if (lives <= 0) {
+            endGame();
+          } else {
+            // reset ball to paddle
+            ball.stuck = true;
+            ball.x = paddle.x + paddle.w / 2;
+            ball.y = paddle.y - ball.r - 2;
+            ball.vx = rand(-0.5, 0.5) * ball.speed;
+            ball.vy = -Math.abs(
+              Math.sqrt(ball.speed * ball.speed - ball.vx * ball.vx)
+            );
+          }
+        }
+
+        // move paddle (paddle.vx set by input)
+        paddle.x += paddle.vx * dt;
+        // friction: slow vx to zero
+        paddle.vx *= 0.92;
+        // clamp paddle within bounds
+        if (paddle.x < 4) paddle.x = 4;
+        if (paddle.x + paddle.w > canvas.clientWidth - 4)
+          paddle.x = canvas.clientWidth - paddle.w - 4;
+
+        // update particles
+        updatePops(dt);
+
+        // check level clear
+        const remaining = bricks.filter((b) => b.alive).length;
+        if (remaining === 0) {
+          // next level
+          level++;
+          if (level > MAX_LEVEL) level = 1;
+          startLevel(level);
+        }
+
+        // draw
+        draw();
+
+        requestAnimationFrame(update);
+      }
+
+      /* ---------- Draw ---------- */
+      function draw() {
+        // clear with subtle grid
+        ctx.clearRect(0, 0, canvas.width / DPR, canvas.height / DPR);
+        ctx.save();
+        ctx.globalAlpha = 0.06;
+        ctx.strokeStyle = "#003300";
+        ctx.lineWidth = 1;
+        const spacing = 48;
+        const cw = canvas.clientWidth,
+          ch = canvas.clientHeight;
+        for (let x = 0; x < cw; x += spacing) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, ch);
+          ctx.stroke();
+        }
+        for (let y = 0; y < ch; y += spacing) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(cw, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // draw bricks
+        for (const b of bricks) {
+          if (!b.alive) continue;
+          // draw image if loaded, scaled to brick size
+          if (brickImg.complete && brickImg.naturalWidth) {
+            ctx.drawImage(brickImg, b.x, b.y, b.w, b.h);
+            // neon rim
+            ctx.strokeStyle = "rgba(191,255,0,0.08)";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(b.x, b.y, b.w, b.h);
+          } else {
+            ctx.fillStyle = BRICK_COLOR;
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+          }
+        }
+
+        // draw paddle
+        ctx.save();
+        ctx.fillStyle = "rgba(191,255,0,0.9)";
+        ctx.shadowColor = "rgba(191,255,0,0.25)";
+        ctx.shadowBlur = 16;
+        ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+        ctx.restore();
+
+        // draw ball
+        ctx.save();
+        ctx.fillStyle = "#9ff08a";
+        ctx.shadowColor = "rgba(191,255,0,0.9)";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // draw pops
+        drawPops();
+      }
+
+      /* ---------- Brick particle pop ---------- */
+      let pops = [];
+      function spawnBrickPop(cx, cy, scale) {
+        const count = Math.min(18, Math.max(6, Math.round(scale / 10)));
+        for (let i = 0; i < count; i++) {
+          pops.push({
+            x: cx,
+            y: cy,
+            vx: (Math.random() - 0.5) * 240,
+            vy: (Math.random() - 1.5) * 240,
+            r: Math.random() * 3 + 1,
+            life: 0.6 + Math.random() * 0.6,
+            color: "rgba(191,255,0,0.9)",
+          });
+        }
+      }
+      function updatePops(dt) {
+        for (let i = pops.length - 1; i >= 0; i--) {
+          const p = pops[i];
+          p.vy += 900 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life <= 0) pops.splice(i, 1);
+        }
+      }
+      function drawPops() {
+        for (const p of pops) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life / 1.2);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      /* ---------- Input: touch/mouse drag & tap ---------- */
+      let pointerActive = false;
+      let lastPointerX = 0;
+
+      // pointer start (mousedown or touchstart)
+      function pointerStart(e) {
+        pointerActive = true;
+        const x = e.touches ? e.touches[0].clientX : e.clientX;
+        lastPointerX = x;
+        // if ball is stuck, release ball on tap
+        if (ball.stuck) {
+          ball.stuck = false;
+          // give initial upward velocity
+          ball.vx = (x - (paddle.x + paddle.w / 2)) * 2;
+          ball.vy = -Math.abs(ball.speed * 0.8);
+        }
+        e.preventDefault();
+      }
+      function pointerMove(e) {
+        if (!pointerActive) return;
+        const x = e.touches ? e.touches[0].clientX : e.clientX;
+        const dx = x - lastPointerX;
+        // move paddle directly for precise control
+        paddle.x += dx;
+        lastPointerX = x;
+        e.preventDefault();
+      }
+      function pointerEnd(e) {
+        pointerActive = false;
+        e.preventDefault();
+      }
+
+      canvas.addEventListener("touchstart", pointerStart, { passive: false });
+      canvas.addEventListener("touchmove", pointerMove, { passive: false });
+      canvas.addEventListener("touchend", pointerEnd, { passive: false });
+      canvas.addEventListener("mousedown", pointerStart);
+      window.addEventListener("mousemove", pointerMove);
+      window.addEventListener("mouseup", pointerEnd);
+
+      // keyboard left/right for desktop
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") paddle.vx = -600;
+        if (e.key === "ArrowRight") paddle.vx = 600;
+        if (e.code === "Space" && ball.stuck) {
+          ball.stuck = false;
+          ball.vy = -Math.abs(ball.speed * 0.85);
+        }
+      });
+
+      /* ---------- Pause / overlay controls ---------- */
+      document.getElementById("playBtn").addEventListener("click", () => {
+        overlay.classList.remove("show");
+        overlay.style.visibility = "hidden";
+        running = true;
+        lastTime = 0;
+        requestAnimationFrame(update);
+      });
+      document.getElementById("restartBtn").addEventListener("click", () => {
+        overlay.classList.remove("show");
+        overlay.style.visibility = "hidden";
+        score = 0;
+        lives = 3;
+        document.getElementById("score").innerText = 0;
+        document.getElementById("lives").innerText = 3;
+        startLevel(1);
+        running = true;
+        lastTime = 0;
+        requestAnimationFrame(update);
+      });
+
+      // show pause overlay on tap with two fingers or 'p' key
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "p") {
+          running = false;
+          overlay.classList.add("show");
+          overlay.style.visibility = "visible";
+          overlayTitle.innerText = "Paused";
+          overlayMsg.innerText = "Press Play to continue";
+        }
+      });
+
+      canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        running = false;
+        overlay.classList.add("show");
+        overlay.style.visibility = "visible";
+        overlayTitle.innerText = "Paused";
+        overlayMsg.innerText = "Press Play to continue";
+      });
+
+      /* ---------- End Game ---------- */
+      function endGame() {
+        running = false;
+        overlay.classList.add("show");
+        overlay.style.visibility = "visible";
+        overlayTitle.innerText = "Network Breached";
+        overlayMsg.innerText = "Game Over — final score: " + score;
+      }
+
+      /* ---------- Init ---------- */
+      function init() {
+        fitCanvas();
+        startLevel(1);
+        requestAnimationFrame(update);
+      }
+      init();
+
+      /* expose restart for console */
+      window.brickbioticRestart = () => {
+        score = 0;
+        lives = 3;
+        startLevel(1);
+        running = true;
+        lastTime = 0;
+        requestAnimationFrame(update);
+      };
+    </script>
+  </body>
+</html>
